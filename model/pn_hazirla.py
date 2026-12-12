@@ -91,7 +91,7 @@ def main():
     ap.add_argument("--config", required=True)
     ap.add_argument("--cache", required=True)
     ap.add_argument("--workers", type=int, default=4)
-    ap.add_argument("--ek-kusur", action="store_true", help="serit / Ha dikdortgen lekesi / kayan nesne izini KUSUR say (pn_pilot.ek_kusur)")
+    ap.add_argument("--ek-kusur", action="store_true", help="dar yatay/dikey seritleri KUSUR say (pn_pilot.ek_kusur)")
     ap.add_argument("--yok-say", default="", help="elle incelemede gorunmeyen / goruntu hatali bulunan etiketler (alan, ad): B olur")
     a = ap.parse_args()
     cfg = load_config(a.config)

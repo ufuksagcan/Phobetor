@@ -519,9 +519,12 @@ def _kayan_nesne(img, yar=8):
     return m, n
 
 
-def ek_kusur(img):
+def ek_kusur(img, leke=False, kayan=False):
     """Mozaik kusur haritasinin kacirdigi goruntu hatalari, piksel duzeyinde: (1) dar yatay/dikey serit (her bant),
     (2) Ha'da keskin, eksene paralel kenarli dikdortgen leke (arka plan basamagi), (3) kayan nesne izi.
+    (2) ve (3) varsayilan olarak kapali: butun alanlarda denendiginde leke dedektoru zararsiz mozaik basamaklarinda alanin
+    yarisini, kayan nesne dedektoru kalabalik alanlarda rastgele cakismalari isaretledi (5713 alanin 3979'u; 1651 A etiketin
+    163'u yok sayilacakti). Yalniz serit guvenilir.
     Donus: (maske (H, W) bool, sayaclar dict)."""
     img = img.astype(np.float32)
     H, W = img.shape[1:]
@@ -533,13 +536,16 @@ def ek_kusur(img):
             m[rs] = True; n_s += int(rs.any())
         if cs.sum() < 0.3 * W:
             m[:, cs] = True; n_s += int(cs.any())
-    ex = ha_fazlasi(img)
-    ex[~np.isfinite(img[0])] = np.nan
-    ky = _basamak(ex); kx = _basamak(ex.T)
-    lm = _leke_maskesi(ex, ky) | _leke_maskesi(ex.T, kx).T
-    m |= lm
-    km, n_k = _kayan_nesne(img)
-    m |= km
+    ky = kx = []; lm = np.zeros((H, W), bool); n_k = 0
+    if leke:
+        ex = ha_fazlasi(img)
+        ex[~np.isfinite(img[0])] = np.nan
+        ky = _basamak(ex); kx = _basamak(ex.T)
+        lm = _leke_maskesi(ex, ky) | _leke_maskesi(ex.T, kx).T
+        m |= lm
+    if kayan:
+        km, n_k = _kayan_nesne(img)
+        m |= km
     return m, dict(serit=n_s, leke_kenar=len(ky) + len(kx), leke_px=int(lm.sum()), kayan=n_k)
 
 

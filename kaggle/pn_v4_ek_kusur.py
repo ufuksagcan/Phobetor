@@ -1,4 +1,4 @@
-# Phobetor v4 PN: ek goruntu hatasi isaretleme (serit, Ha dikdortgen lekesi, kayan nesne izi; data/pn_pilot.ek_kusur).
+# Phobetor v4 PN: ek goruntu hatasi isaretleme, yalniz dar serit (data/pn_pilot.ek_kusur; leke ve kayan nesne dedektorleri asiri isaretledigi icin kapali).
 # Onbellek --ek-kusur ile kurulur, yakalananlar resimle denetlenir, uzun3 modeli (yeniden egitmeden) yeniden olculur.
 import base64, glob, io, json, os, shutil, subprocess, sys, time
 import numpy as np, pandas as pd
@@ -44,9 +44,9 @@ def galeri(alanlar, ad, baslik):
 def ornek(m, n=24):
     a = E[m].alan.tolist(); return list(rng.choice(a, min(n, len(a)), replace=False)) if a else []
 galeri([a for a in ONEMLI] + ornek(E.oran > 0, 14), "ek_onemli", "Bilinen hatali alanlar + rastgele isaretli")
-galeri(ornek(E.leke_px.astype(int) > 0), "ek_leke", "Ha dikdortgen lekesi bulunan alanlardan rastgele")
+galeri(ornek(E.serit.astype(int) > 0), "ek_serit2", "Serit bulunan alanlardan rastgele (2)")
 galeri(ornek(E.serit.astype(int) > 0), "ek_serit", "Serit bulunan alanlardan rastgele")
-galeri(ornek(E.kayan.astype(int) > 0), "ek_kayan", "Kayan nesne izi bulunan alanlardan rastgele")
+
 galeri(Y.alan.tolist(), "ek_yoksay", "Yeni kusur ustune dustugu icin yok sayilan A etiketli alanlar")
 shutil.copytree(ES, R, dirs_exist_ok=True)
 for f in ("dogrulama.json", "test.json"):
