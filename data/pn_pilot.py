@@ -414,6 +414,135 @@ def kusur_haritasi(img, blok=32, kat=6.0):
     return kus
 
 
+def _serit(b, kat=8.0, gen=2):
+    """Yatay serit: satir medyani (yildizlardan etkilenmez) 21 satirlik kayan medyandan cok sapan dar satirlar.
+    Kayan medyan basamagi (dikdortgen leke kenari) korur, yalniz dar serit yakalanir. Donus: satir bool dizisi."""
+    from scipy.ndimage import median_filter, binary_dilation
+    fin = np.isfinite(b)
+    ok = fin.mean(1) > 0.5
+    p = np.where(ok, np.nanmedian(np.where(fin, b, np.nan), 1), np.nan) if ok.any() else np.full(b.shape[0], np.nan)
+    if np.isfinite(p).sum() < 50:
+        return np.zeros(b.shape[0], bool)
+    p = np.where(np.isfinite(p), p, np.nanmedian(p))
+    r = p - median_filter(p, 21, mode="nearest")
+    sg = 1.4826 * np.median(np.abs(r - np.median(r))) + 1e-9
+    pix = 1.4826 * np.nanmedian(np.abs(b - np.nanmedian(b)))  # tek piksel gurultusu: cok duzgun alanda asiri hassasligi onler
+    m = np.abs(r) > kat * sg + 0.3 * pix
+    # serit dardir: 8 satirdan genis sapma serit degil (genis yapi kayan medyana girer zaten)
+    return binary_dilation(m, iterations=gen)
+
+
+def _basamak(ex, seg=64, esik=6.0, min_seg=3):
+    """Ha fazlasinda keskin, eksene paralel basamak (kayan pencereli 64 px sutun parcalarinda ayni satirda 1-2 px'te
+    olan sicrama), en az min_seg komsu parcada. Gercek bulutsu kenari bu kadar duz ve keskin degildir.
+    Donus: [(satir, isaret (+: altta dusuk ustte yuksek), x0, x1), ...]"""
+    H, W = ex.shape
+    n = W // seg
+    q = np.stack([np.nanmedian(ex[:, i * seg:(i + 1) * seg], 1) for i in range(n)], 1)  # (H, n)
+    q = np.where(np.isfinite(q), q, np.nanmedian(q))
+    d1 = np.diff(q, axis=0)  # q[y+1]-q[y]
+    sg = 1.4826 * np.median(np.abs(d1 - np.median(d1, 0)), 0) + 1e-9  # parca basina 1 px fark gurultusu
+    kenar = []
+    for y in range(6, H - 7):
+        ust = q[y + 1:y + 6].mean(0); alt = q[y - 4:y + 1].mean(0)
+        ad = ust - alt
+        z = ad / sg
+        keskin = np.abs(q[y + 1] - q[y]) + np.abs(q[y + 2] - q[y + 1]) > 0.6 * np.abs(ad)  # sicramanin cogu 2 px'te
+        for isr in (1, -1):
+            m = (isr * z > esik) & keskin
+            # en uzun ardisik parca kosusu
+            best, cur, bas = 0, 0, 0
+            for i, v in enumerate(m):
+                cur = cur + 1 if v else 0
+                if cur > best:
+                    best, bas = cur, i - cur + 1
+            if best >= min_seg:
+                kenar.append((y, isr, bas * seg, (bas + best) * seg, float(np.median(isr * z[bas:bas + best]))))
+    # ayni basamak komsu satirlarda tekrar bulunur: en gucluyu tut
+    out = []
+    for k in sorted(kenar, key=lambda t: -t[4]):
+        if all(abs(k[0] - o[0]) > 3 or k[1] != o[1] for o in out):
+            out.append(k)
+    return out
+
+
+def _leke_maskesi(ex, kenarlar):
+    """Yatay basamaklardan leke maskesi: yukselen kenar (+) ile ustundeki ilk dusen kenar (-) arasi, ayni x araliginda;
+    eslesi yoksa goruntu kenarina kadar."""
+    H, W = ex.shape
+    m = np.zeros((H, W), bool)
+    art = [k for k in kenarlar if k[1] > 0]; dus = [k for k in kenarlar if k[1] < 0]
+    kull = set()
+    for y, _, x0, x1, _z in art:
+        c = [k for k in dus if k[0] > y and min(x1, k[3]) - max(x0, k[2]) >= 64]
+        if c:
+            k = min(c, key=lambda t: t[0]); kull.add(k[0])
+            m[y:k[0] + 2, min(x0, k[2]):max(x1, k[3])] = True
+        else:
+            m[y:, x0:x1] = True
+    for y, _, x0, x1, _z in dus:
+        if y not in kull and not any(a[0] < y for a in art):
+            m[:y + 2, x0:x1] = True
+    return m
+
+
+def _kayan_nesne(img, yar=8):
+    """Kayan nesne (asteroit): Ha, r, i ayri zamanlarda cekildigi icin uc bantta ayri, ayni dogru uzerinde noktalar.
+    Eslesi olmayan Ha kaynagi + 4-30 px otede eslesi olmayan r kaynagi + o dogrultuda eslesi olmayan i kaynagi."""
+    from scipy.spatial import cKDTree
+    H, W = img.shape[1:]
+    s = [yildizlar(img[k], n=600) for k in range(3)]
+    m = np.zeros((H, W), bool)
+    if min(len(t) for t in s) == 0:
+        return m, 0
+    T = [cKDTree(t) for t in s]
+    yalniz = [np.array([len(T[j].query_ball_point(p, 2.0)) == 0 for p in s[k]]) for k, j in ((0, 1), (1, 0), (2, 1))]
+    h, r, i = s[0][yalniz[0]], s[1][yalniz[1]], s[2][yalniz[2]]
+    if not (len(h) and len(r) and len(i)):
+        return m, 0
+    n = 0
+    tr, ti = cKDTree(r), cKDTree(i)
+    yy, xx = np.ogrid[:H, :W]
+    for p in h:
+        for jr in tr.query_ball_point(p, 30.0):
+            v = r[jr] - p; L = np.hypot(*v)
+            if L < 4:
+                continue
+            u = v / L
+            for ji in ti.query_ball_point(r[jr], 3.0 * L):
+                w = i[ji] - r[jr]; t = w @ u
+                if 0.3 * L < t < 3 * L and abs(w[0] * u[1] - w[1] * u[0]) < 3.0:
+                    for q in (p, r[jr], i[ji]):
+                        m |= (yy - q[0]) ** 2 + (xx - q[1]) ** 2 <= yar ** 2
+                    n += 1
+                    break
+    return m, n
+
+
+def ek_kusur(img):
+    """Mozaik kusur haritasinin kacirdigi goruntu hatalari, piksel duzeyinde: (1) dar yatay/dikey serit (her bant),
+    (2) Ha'da keskin, eksene paralel kenarli dikdortgen leke (arka plan basamagi), (3) kayan nesne izi.
+    Donus: (maske (H, W) bool, sayaclar dict)."""
+    img = img.astype(np.float32)
+    H, W = img.shape[1:]
+    m = np.zeros((H, W), bool)
+    n_s = 0
+    for b in img:
+        rs = _serit(b); cs = _serit(b.T)
+        if rs.sum() < 0.3 * H:
+            m[rs] = True; n_s += int(rs.any())
+        if cs.sum() < 0.3 * W:
+            m[:, cs] = True; n_s += int(cs.any())
+    ex = ha_fazlasi(img)
+    ex[~np.isfinite(img[0])] = np.nan
+    ky = _basamak(ex); kx = _basamak(ex.T)
+    lm = _leke_maskesi(ex, ky) | _leke_maskesi(ex.T, kx).T
+    m |= lm
+    km, n_k = _kayan_nesne(img)
+    m |= km
+    return m, dict(serit=n_s, leke_kenar=len(ky) + len(kx), leke_px=int(lm.sum()), kayan=n_k)
+
+
 def merkez_bul(ex, x, y, cap, x_kat=None, y_kat=None, min_cap=15.0):
     """Genis (cap >= min_cap px) PN'de etiketi nesnenin sekil merkezine al: konum duzeltmesi en parlak noktaya
     (halkali PN'de cogu zaman kenara) gider. Ha fazlasi (1.5 px yumusatilmis) arka plan + 3 sigma ustundeki
