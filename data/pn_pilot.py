@@ -524,7 +524,9 @@ def ek_kusur(img, leke=False, kayan=False):
     (2) Ha'da keskin, eksene paralel kenarli dikdortgen leke (arka plan basamagi), (3) kayan nesne izi.
     (2) ve (3) varsayilan olarak kapali: butun alanlarda denendiginde leke dedektoru zararsiz mozaik basamaklarinda alanin
     yarisini, kayan nesne dedektoru kalabalik alanlarda rastgele cakismalari isaretledi (5713 alanin 3979'u; 1651 A etiketin
-    163'u yok sayilacakti). Yalniz serit guvenilir.
+    163'u yok sayilacakti). Serit dedektoru de parlak PN'lerden gecen satir/sutunlari isaretledi (14 gercek A etiketi yok
+    sayildi, M 1-72, NGC 6881, NGC 7354 gibi) ve testteki hicbir yanlis alarmi gidermedi: KULLANILMIYOR (pn_hazirla --ek-kusur
+    verilmezse devre disi). Deneme sonucu: test F1 0.946 -> 0.945.
     Donus: (maske (H, W) bool, sayaclar dict)."""
     img = img.astype(np.float32)
     H, W = img.shape[1:]
