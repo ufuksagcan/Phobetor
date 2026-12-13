@@ -388,9 +388,10 @@ def kucult(x, v, f, stretch):
 def olcekler_birlestir(dets, nms_px):
     """Farkli olceklerdeki tespitler [(det, f), ...] (koordinatlar zaten tam cozunurlukte): skora gore azalan sirayla,
     daha guclu bir tespitin nms_px x max(f1, f2) yakinindaki tespit atilir (ayni nesne, iki olcekte)."""
+    bos = dets[0][0][:0] if dets else np.zeros((0, 4), np.float32)
     dets = [(d, f) for d, f in dets if len(d)]
     if not dets:
-        return np.zeros((0, 4), np.float32)
+        return bos
     D = np.concatenate([d for d, _ in dets])
     F = np.concatenate([np.full(len(d), f, np.float32) for d, f in dets])
     o = np.argsort(-D[:, 2], kind="stable")
