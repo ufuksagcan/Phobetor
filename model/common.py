@@ -370,6 +370,44 @@ def decode(heat, offset, props=None, thr=0.05, max_det=200000):
     return out.astype(np.float32)
 
 
+def kucult(x, v, f, stretch):
+    """Normallesmis goruntuyu (asinh(S/N / stretch)) f x f bloklarla kucultur, gercek bir kucultulmus goruntunun
+    normallesmesine denk: once S/N'ye geri donulur, blok ortalamasi alinir, gurultu f kat azaldigi icin f ile
+    carpilir (yeni S/N), sonra yeniden asinh. v: blokta gecersiz (0) varsa 0, yoksa bayrakli (2) varsa 2, yoksa 1.
+    Kenardan artan pikseller atilir. Genis, sonuk kabuklar (60-190 px) kucultulmus goruntude olagan boyutlu bulutsu olur."""
+    C, H, W = x.shape
+    h, w = H // f, W // f
+    z = float(stretch) * np.sinh(np.asarray(x[:, :h * f, :w * f], dtype=np.float32))
+    z = z.reshape(C, h, f, w, f).mean((2, 4)) * f
+    xs = np.arcsinh(z / float(stretch)).astype(np.float32)
+    vv = np.asarray(v[:h * f, :w * f]).reshape(h, f, w, f)
+    vs = np.where((vv == 0).any((1, 3)), 0, np.where((vv == 2).any((1, 3)), 2, 1)).astype(np.asarray(v).dtype)
+    return xs, vs
+
+
+def olcekler_birlestir(dets, nms_px):
+    """Farkli olceklerdeki tespitler [(det, f), ...] (koordinatlar zaten tam cozunurlukte): skora gore azalan sirayla,
+    daha guclu bir tespitin nms_px x max(f1, f2) yakinindaki tespit atilir (ayni nesne, iki olcekte)."""
+    dets = [(d, f) for d, f in dets if len(d)]
+    if not dets:
+        return np.zeros((0, 4), np.float32)
+    D = np.concatenate([d for d, _ in dets])
+    F = np.concatenate([np.full(len(d), f, np.float32) for d, f in dets])
+    o = np.argsort(-D[:, 2], kind="stable")
+    D, F = D[o], F[o]
+    from scipy.spatial import cKDTree
+    tree = cKDTree(D[:, :2])
+    sil = np.zeros(len(D), bool)
+    rmax = float(nms_px) * float(F.max())
+    for i in range(len(D)):
+        if sil[i]:
+            continue
+        for j in tree.query_ball_point(D[i, :2], rmax):
+            if j > i and not sil[j] and np.hypot(*(D[j, :2] - D[i, :2])) <= float(nms_px) * max(F[i], F[j]):
+                sil[j] = True
+    return D[~sil]
+
+
 def yakin_tespit_birlestir(det, r):
     """Ofsetten sonra birbirine r pikselden yakin dusen tespitlerden yalniz en yuksek skorlusu kalir
     (genis bir nesnede 3x3 tepe aramasi ayni nesneye iki tepe verebilir). r <= 0 ise dokunmaz."""
