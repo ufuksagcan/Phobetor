@@ -2,11 +2,11 @@
 
 <p align="center">
   Finds and classifies what is in a sky image: stars, galaxies, quasars, nebulae and star clusters.<br>
-  One of the three models of <b><a href="https://github.com/ufuksagcan927-star/LichSpec">LichSpec</a></b>.
+  One of the three models of <b><a href="https://github.com/ufuksagcan/LichSpec">LichSpec</a></b>.
 </p>
 
 <p align="center">
-  <a href="https://ufuksagcan927-star.github.io/LichSpec/">Try it in the browser</a> ·
+  <a href="https://ufuksagcan.github.io/LichSpec/">Try it in the browser</a> ·
   <a href="model/README.md">Türkçe ayrıntılar</a> ·
   <a href="LICENSE">MIT licence</a>
 </p>
@@ -15,8 +15,8 @@
 
 LichSpec takes its names from the pulsar **Lich (PSR B1257+12)**, the first star found to host planets.
 **Phobetor** is its outermost planet, PSR B1257+12 c (0.46 AU, 98 days). Its siblings are
-[Poltergeist](https://github.com/ufuksagcan927-star/Poltergeist) (spectra → temperature, gravity, elements) and
-[Draugr](https://github.com/ufuksagcan927-star/Draugr) (explains the results in plain language).
+[Poltergeist](https://github.com/ufuksagcan/Poltergeist) (spectra → temperature, gravity, elements) and
+[Draugr](https://github.com/ufuksagcan/Draugr) (explains the results in plain language).
 
 ## What it does
 
@@ -117,9 +117,9 @@ site uses:
 
 | Mode | Release | Files |
 |---|---|---|
-| PHAST | [`phast-v2`](https://github.com/ufuksagcan927-star/Phobetor/releases/tag/phast-v2) | `phobetor_phast_v2.pt` (75 MB), `phobetor_phast.onnx` (37 MB) |
-| Wide-field | [`genis-v1`](https://github.com/ufuksagcan927-star/Phobetor/releases/tag/genis-v1) | `phobetor_genis_v1.pt` (34 MB), `phobetor_genis.onnx` (17 MB) |
-| Euclid, stars | [`euclid-v1`](https://github.com/ufuksagcan927-star/Phobetor/releases/tag/euclid-v1) | `phobetor_euclid.onnx` (9 MB) |
+| PHAST | [`phast-v2`](https://github.com/ufuksagcan/Phobetor/releases/tag/phast-v2) | `phobetor_phast_v2.pt` (75 MB), `phobetor_phast.onnx` (37 MB) |
+| Wide-field | [`genis-v1`](https://github.com/ufuksagcan/Phobetor/releases/tag/genis-v1) | `phobetor_genis_v1.pt` (34 MB), `phobetor_genis.onnx` (17 MB) |
+| Euclid, stars | [`euclid-v1`](https://github.com/ufuksagcan/Phobetor/releases/tag/euclid-v1) | `phobetor_euclid.onnx` (9 MB) |
 
 ## Data and credits
 
