@@ -19,7 +19,7 @@ calis(["pn_hazirla.py", "--veri", V, "--config", "configs/pn_v4_cok.json", "--ca
        "--yok-say", K.replace("model", "data") + "/pn_v4_elle_yoksay.csv"], kuyruk=1500)
 print("===== egitim", flush=True)
 calis(["train.py", "--cache", C, "--out", R, "--steps", ADIM, "--batch", "16", "--crop", "384", "--val-every", "1000",
-       "--val-images", "0", "--workers", "4", "--save-every", "500", "--sure-saat", "8", "--init", ES], kuyruk=6000)
+       "--val-images", "0", "--workers", "4", "--save-every", "500", "--sure-saat", "8", "--lr", "3e-4", "--init", ES], kuyruk=6000)
 print(open(f"{R}/log.csv").read()[-3000:] if os.path.exists(f"{R}/log.csv") else "log yok", flush=True)
 print("===== test", flush=True)
 calis(["evaluate.py", "--cache", C, "--run", R, "--figures", "0"], kuyruk=3000)
