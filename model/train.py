@@ -17,7 +17,7 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, Dataset
 
-from common import class_names, decode, finalize_config, label_margin, make_targets, match, prop_errors, prop_stats, recall_by_mag, summarize
+from common import kucult, olcekler_birlestir, yakin_tespit_birlestir, class_names, decode, finalize_config, label_margin, make_targets, match, prop_errors, prop_stats, recall_by_mag, summarize
 from net import PhobetorNet, focal_loss, offset_loss, prop_loss
 
 # karma hassasiyet: destekleniyorsa bfloat16 (float16 buyuk degerlerde tasip NaN uretebiliyor)
@@ -88,6 +88,13 @@ class Patches(Dataset):
         rng = np.random.default_rng(int(torch.randint(0, 2 ** 62, ()).item()))
         cfg = self.cfg
         j = int(rng.integers(len(self.split)))
+        oa = cfg.get("olcek_artirma") or {}
+        if self.aug and oa and rng.random() < float(oa.get("p", 0.0)):
+            # kucultulmus goruntu: genis sonuk kabuklar olagan boyuta iner (cok olcekli taramada ayni kucultme kullanilir).
+            # Kucuk goruntu kesite sigmadigi icin kesit baska alanlarin kucultulmusleriyle doldurulur (mozaik): bos (sifir)
+            # dolgu GroupNorm istatistigini bozup modeli cokertiyordu (ilk Kaggle kosusu).
+            img, val, sub = self._mozaik(rng, j, int(rng.choice(oa.get("katlar", [2, 4]))))
+            return self._son(rng, img, val, sub)
         x, v, lab = self.split.get(j)
         H, W = x.shape[1], x.shape[2]
         c = int(cfg["crop"])
@@ -114,6 +121,11 @@ class Patches(Dataset):
         sub = {k2: lab[k2][m] for k2 in ("x", "y", "cls", "mag", "props", "size")}
         sub["x"] = sub["x"] - x0
         sub["y"] = sub["y"] - y0
+        return self._son(rng, img, val, sub)
+
+    def _son(self, rng, img, val, sub):
+        cfg = self.cfg
+        c = int(cfg["crop"])
         bd = float(cfg.get("band_dropout", 0.0))
         if self.aug and bd > 0 and rng.random() < bd:
             # eksik bant benzetimi: gercek veride de bazi bolgelerde bir plak yok (o kanal sifir gelir)
@@ -124,6 +136,54 @@ class Patches(Dataset):
             img, val, sub = augment(img, val, sub, int(rng.integers(4)), bool(rng.random() < 0.5), c)
         t = make_targets(sub, c, c, cfg, valid=val, stats=self.stats)
         return (torch.from_numpy(img),) + tuple(torch.from_numpy(a) for a in t)
+
+    def _mozaik(self, rng, j, f):
+        """f kat kucultulmus alanlardan kesit boyutunda mozaik: j alani rastgele bir hucreye (pos_crop_prob ile bir PN
+        kesitin icine dusecek sekilde), diger hucrelere rastgele alanlar. Donus: (img (C,c,c), val bool, etiketler)."""
+        cfg = self.cfg
+        c = int(cfg["crop"])
+        x, v, lab = self.split.get(j)
+        th, tw = x.shape[1] // f, x.shape[2] // f
+        gy, gx = -(-c // th), -(-c // tw)
+        Hc, Wc = gy * th, gx * tw
+        oy, ox = int(rng.integers(0, Hc - c + 1)), int(rng.integers(0, Wc - c + 1))
+        hucre = [(i, k) for i in range(gy) for k in range(gx)]
+        hedef = hucre[int(rng.integers(len(hucre)))]
+        pk = np.nonzero(lab["cls"] > 0)[0]
+        if len(pk) and rng.random() < cfg["pos_crop_prob"]:
+            k = pk[int(rng.integers(len(pk)))]
+            lx, ly = (lab["x"][k] + 0.5) / f - 0.5, (lab["y"][k] + 0.5) / f - 0.5
+            uy = [h for h in hucre if ox + 8 <= h[1] * tw + lx < ox + c - 8 and oy + 8 <= h[0] * th + ly < oy + c - 8]
+            if uy:
+                hedef = uy[int(rng.integers(len(uy)))]
+        C = x.shape[0]
+        can = np.zeros((C, Hc, Wc), np.float32)
+        cv = np.zeros((Hc, Wc), np.uint8)
+        ks = ("x", "y", "cls", "mag", "props", "size")
+        parca = {k_: [] for k_ in ks}
+        for h in hucre:
+            jj = j if h == hedef else int(rng.integers(len(self.split)))
+            xx, vv, ll = (x, v, lab) if jj == j else self.split.get(jj)
+            xs, vs = kucult(xx, vv, f, cfg["stretch"])
+            hh, ww = min(th, xs.shape[1]), min(tw, xs.shape[2])
+            y0, x0 = h[0] * th, h[1] * tw
+            can[:, y0:y0 + hh, x0:x0 + ww] = xs[:, :hh, :ww]
+            cv[y0:y0 + hh, x0:x0 + ww] = vs[:hh, :ww]
+            lx = (ll["x"] + 0.5) / f - 0.5
+            ly = (ll["y"] + 0.5) / f - 0.5
+            m = (lx >= -0.5) & (lx < ww - 0.5) & (ly >= -0.5) & (ly < hh - 0.5)  # komsu hucreye tasan etiket o hucrenin degil
+            parca["x"].append((lx[m] + x0 - ox).astype(np.float32))
+            parca["y"].append((ly[m] + y0 - oy).astype(np.float32))
+            parca["size"].append((ll["size"][m] / f).astype(np.float32))
+            for k_ in ("cls", "mag", "props"):
+                parca[k_].append(ll[k_][m])
+        sub = {k_: np.concatenate(parca[k_]) for k_ in ks}
+        mg = label_margin(cfg)
+        m = (sub["x"] >= -mg) & (sub["x"] < c + mg) & (sub["y"] >= -mg) & (sub["y"] < c + mg)
+        sub = {k_: a[m] for k_, a in sub.items()}
+        img = np.ascontiguousarray(can[:, oy:oy + c, ox:ox + c])
+        val = cv[oy:oy + c, ox:ox + c] == 1
+        return img, val, sub
 
 
 # ----------------------------------------------------------------------------------------------
@@ -159,6 +219,30 @@ def predict_full(model, x, device, tile=1024, pad=32):
     return heat, off, props
 
 
+def tespit(model, x, v, cfg, device, thr_decode=0.05):
+    """Tam goruntude tespit. cfg['cok_olcek'] (ornegin [2, 4]) verilirse goruntu bu katlarla kucultulup yeniden
+    taranir; tespitler tam cozunurluge tasinir ve olcekler arasi yinelenenler atilir."""
+    nms = float(cfg.get("nms_px", 0) or 0)
+    heat, off, props = predict_full(model, x, device)
+    heat[:, v == 0] = 0.0
+    det = yakin_tespit_birlestir(decode(heat, off, props, thr=thr_decode), nms)
+    katlar = [int(f) for f in (cfg.get("cok_olcek") or []) if int(f) > 1]
+    if not katlar:
+        return det
+    hepsi = [(det, 1)]
+    for f in katlar:
+        xs, vs = kucult(x, v, f, cfg["stretch"])
+        h, o, p = predict_full(model, xs, device)
+        h[:, vs == 0] = 0.0
+        d = yakin_tespit_birlestir(decode(h, o, p, thr=thr_decode), nms)
+        if len(d):
+            d = d.copy()
+            d[:, 0] = (d[:, 0] + 0.5) * f - 0.5
+            d[:, 1] = (d[:, 1] + 0.5) * f - 0.5
+        hepsi.append((d, f))
+    return olcekler_birlestir(hepsi, max(nms, 1.0))
+
+
 def evaluate_split(model, split, cfg, device, limit=0, thr_decode=0.05):
     """Her goruntu icin (tespitler, esleme, etiketler) listesi."""
     model.eval()
@@ -167,10 +251,8 @@ def evaluate_split(model, split, cfg, device, limit=0, thr_decode=0.05):
     idx = range(len(split)) if not limit or limit >= len(split) else np.unique(np.linspace(0, len(split) - 1, limit).round().astype(int))
     for i in idx:
         x, v, lab = split.get(i)
-        heat, off, props = predict_full(model, x, device)
         v = np.asarray(v)
-        heat[:, v == 0] = 0.0
-        det = decode(heat, off, props, thr=thr_decode)
+        det = tespit(model, x, v, cfg, device, thr_decode)
         m = match(det, lab, cfg)
         # bayrakli piksellerdeki (hayalet, doyma izi...) eslesmeyen tespitler yanlis sayilmaz
         if len(det):
@@ -258,6 +340,11 @@ def main():
     if a.init and step == 0:
         model.load_state_dict(torch.load(a.init, map_location=device, weights_only=False)["model"])
         print(f"agirliklar {a.init} dosyasindan yuklendi")
+        # baslangic modeli de olculur ve en_iyi.pt olarak yazilir: ince ayar kotulestirirse en iyi model baslangic kalir
+        sm0 = summarize(evaluate_split(model, val_split, cfg, device, limit=a.val_images), cfg)
+        best = sm0["f1_ort"]
+        torch.save(dict(model=model.state_dict(), cfg=cfg, in_ch=in_ch, step=0, val=sm0), out / "en_iyi.pt")
+        print(f"  baslangic modeli dogrulama F1 {best:.4f} (en_iyi.pt)", flush=True)
     (out / "config.json").write_text(json.dumps(cfg, indent=1, ensure_ascii=False), encoding="utf-8")
     n_par = sum(p.numel() for p in model.parameters()) / 1e6
     names = class_names(cfg)
