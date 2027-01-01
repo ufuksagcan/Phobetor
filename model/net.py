@@ -71,9 +71,11 @@ class PhobetorNet(nn.Module):
 def focal_loss(logit, target, pos, weight, alpha=2.0, beta=4.0, class_weights=None):
     """CenterNet odak kaybi, sinif basina ayri normalize edilir (az sayidaki yildiz / kuasar, cok sayidaki
     galaksinin golgesinde kalmasin). logit/target/pos (B,K,H,W), weight (B,1,H,W): 0 olan pikseller yok sayilir."""
-    p = torch.sigmoid(logit).clamp(1e-4, 1 - 1e-4)
-    pos_l = (-((1 - p) ** alpha) * torch.log(p) * pos).sum((0, 2, 3))
-    neg_l = (-((1 - target) ** beta) * (p ** alpha) * torch.log(1 - p) * (1 - pos) * weight).sum((0, 2, 3))
+    # log(p) ve log(1-p) logsigmoid ile: eski kirpilmis (1e-4) olasilik, model doyunca gradyani sifirliyordu ve cokmus bir
+    # model (her yerde p ~ 0) bir daha kurtulamiyordu (ilk cok olcekli Kaggle kosusu). Carpanlar ayni.
+    p = torch.sigmoid(logit)
+    pos_l = (-((1 - p) ** alpha) * F.logsigmoid(logit) * pos).sum((0, 2, 3))
+    neg_l = (-((1 - target) ** beta) * (p ** alpha) * F.logsigmoid(-logit) * (1 - pos) * weight).sum((0, 2, 3))
     n = pos.sum((0, 2, 3)).clamp(min=1.0)
     per = (pos_l + neg_l) / n
     if class_weights is not None:
